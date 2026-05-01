@@ -1,0 +1,169 @@
+html<!DOCTYPE html>
+<html>
+<head>
+    <title>Fred vs The Hat Gang</title>
+    <style>
+        body { background: #1a1a1a; color: white; font-family: 'Courier New', Courier, monospace; display: flex; flex-direction: column; align-items: center; margin: 0; overflow: hidden; }
+        #game-ui { margin: 10px; text-align: center; }
+        canvas { background: #f0f0f0; border: 5px solid #333; box-shadow: 0 0 20px rgba(0,0,0,0.5); }
+        #wave-display { font-size: 24px; color: #ff4444; font-weight: bold; }
+        #hud { position: absolute; top: 20px; right: 20px; text-align: right; }
+        .health-container { width: 200px; height: 20px; background: #444; border: 2px solid #fff; }
+        #player-health-bar { width: 100%; height: 100%; background: #00ff00; transition: width 0.1s, background 0.1s; }
+        #cooldown-text { font-size: 12px; margin-top: 5px; color: #aaa; }
+    </style>
+</head>
+<body>
+    <div id="game-ui">
+        <h1>FRED'S STICKMAN FIGHT</h1>
+        <p>ARROWS or WASD: Move | <strong>F</strong>: Punch | <strong>G</strong>: Jump Kick</p>
+        <div id="wave-display">WAVE: 1</div>
+    </div>
+
+    <div id="hud">
+        <div>FRED HEALTH (20 HITS)</div>
+        <div class="health-container"><div id="player-health-bar"></div></div>
+        <div id="cooldown-text">KICK READY: YES</div>
+    </div>
+
+    <canvas id="gameCanvas" width="800" height="400"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        let wave = 1;
+        let enemies = [];
+        let canPunch = true;
+        let canKick = true;
+        const PUNCH_COOLDOWN = 1000; 
+        const KICK_COOLDOWN = 5000; 
+
+        const player = {
+            x: 100, y: 300, w: 20, h: 50,
+            color: 'blue', speed: 4, 
+            isPunching: false,
+            isKicking: false,
+            health: 100
+        };
+
+        function drawStickman(x, y, color, hasHat, health = 4, pose = 'stand') {
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 3;
+            // Head
+            ctx.beginPath(); ctx.arc(x, y - 40, 10, 0, Math.PI * 2); ctx.stroke();
+            // Body
+            ctx.beginPath(); ctx.moveTo(x, y - 30); ctx.lineTo(x, y); ctx.stroke();
+            
+            if (pose === 'kick') {
+                ctx.beginPath(); ctx.moveTo(x - 15, y - 20); ctx.lineTo(x + 5, y - 10); ctx.stroke(); 
+                ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 25, y - 15); ctx.stroke(); 
+                ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 5, y + 20); ctx.stroke(); 
+            } else {
+                ctx.beginPath(); ctx.moveTo(x - 15, y - 20); ctx.lineTo(x + 15, y - 20); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 10, y + 20); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 10, y + 20); ctx.stroke();
+            }
+            
+            if(hasHat) {
+                ctx.fillStyle = '#333';
+                ctx.fillRect(x - 12, y - 55, 24, 5);
+                ctx.fillRect(x - 7, y - 65, 14, 10);
+                ctx.fillStyle = 'red';
+                ctx.fillRect(x - 15, y - 75, (health/4) * 30, 5);
+            }
+        }
+
+        function spawnWave() {
+            for (let i = 0; i < wave * 2; i++) {
+                enemies.push({
+                    x: 800 + (Math.random() * 600),
+                    y: 300,
+                    health: 4,
+                    speed: 1 + (Math.random() * 1.5),
+                    lastHitTime: 0
+                });
+            }
+            document.getElementById('wave-display').innerText = `WAVE: ${wave}`;
+        }
+
+        function update() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = '#ddd';
+            ctx.fillRect(0, 320, 800, 80);
+
+            // Movement Logic (Arrows + WASD)
+            if ((keys['ArrowLeft'] || keys['a'] || keys['A']) && player.x > 20) player.x -= player.speed;
+            if ((keys['ArrowRight'] || keys['d'] || keys['D']) && player.x < 780) player.x += player.speed;
+
+            let currentPose = player.isKicking ? 'kick' : 'stand';
+            let currentColor = !canKick ? '#D4AF37' : player.color; 
+            drawStickman(player.x, player.y, currentColor, false, 0, currentPose);
+
+            const now = Date.now();
+
+            for (let i = enemies.length - 1; i >= 0; i--) {
+                let en = enemies[i];
+                if (en.x > player.x + 25) en.x -= en.speed;
+                if (en.x < player.x - 25) en.x += en.speed;
+                
+                drawStickman(en.x, en.y, 'black', true, en.health);
+
+                if (Math.abs(en.x - player.x) < 35) {
+                    if (now - en.lastHitTime > 1500) {
+                        player.health -= 5;
+                        en.lastHitTime = now;
+                        const bar = document.getElementById('player-health-bar');
+                        bar.style.width = player.health + "%";
+                        bar.style.backgroundColor = "red";
+                        setTimeout(() => { bar.style.backgroundColor = "#00ff00"; }, 200);
+                    }
+                }
+
+                if (player.isPunching && en.x > player.x && en.x < player.x + 60) {
+                    en.health -= 1;
+                    player.isPunching = false;
+                    if (en.health <= 0) enemies.splice(i, 1);
+                }
+
+                if (player.isKicking && en.x > player.x && en.x < player.x + 80) {
+                    enemies.splice(i, 1);
+                }
+            }
+
+            if (enemies.length === 0) { wave++; spawnWave(); }
+            if (player.health <= 0) { alert("Game Over!"); location.reload(); }
+
+            requestAnimationFrame(update);
+        }
+
+        const keys = {};
+        window.onkeydown = (e) => {
+            keys[e.key] = true;
+            if (e.key.toLowerCase() === 'f' && canPunch) {
+                player.isPunching = true;
+                canPunch = false;
+                setTimeout(() => { player.isPunching = false; }, 150); 
+                setTimeout(() => { canPunch = true; }, PUNCH_COOLDOWN);
+            }
+            if (e.key.toLowerCase() === 'g' && canKick) {
+                player.isKicking = true;
+                canKick = false;
+                const cdText = document.getElementById('cooldown-text');
+                cdText.innerText = "KICK READY: NO";
+                cdText.style.color = "red";
+                setTimeout(() => { player.isKicking = false; }, 400); 
+                setTimeout(() => { 
+                    canKick = true; 
+                    cdText.innerText = "KICK READY: YES";
+                    cdText.style.color = "#00ff00";
+                }, KICK_COOLDOWN);
+            }
+        };
+        window.onkeyup = (e) => keys[e.key] = false;
+
+        spawnWave();
+        update();
+    </script>
+</body>
+</html>
